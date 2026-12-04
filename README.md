@@ -41,7 +41,7 @@ Pod `havora-wiki` des Dienstnutzers `hv-wiki` (rootless, read-only, ohne Capabil
 - **Unix-Socket:** Outline lauscht mit `--port=<pfad>` auf dem Socket; `lib/sockperm.js` setzt ihn auf 0666, den Zugriff regelt das Verzeichnis (0750 `hv-wiki:hv-proxy`). Healthcheck `lib/health` fragt `/_health` (Datenbank und Valkey) über den Socket, das Image hat weder curl noch wget.
 - **SECRET_KEY:** Outline verlangt 64 Hex-Zeichen; `lib/start` leitet sie per SHA-256 aus dem Secret `wiki_secret` ab (stabil, nie rotieren).
 - **Eigenes Valkey statt havora-valkey:** Outline nutzt Schlüssel und Kanäle ohne gemeinsames Präfix (Bull-Warteschlangen `bull:*`, Socket.io); das gemeinsame Valkey erlaubt je Modul nur `~<modul>:*`.
-- **Datenbank:** gemeinsames PostgreSQL (Rolle `wiki` ohne Superuser, Erweiterungen `uuid-ossp`, `unaccent`, `pg_trgm`) über 169.254.1.3, bis havora-postgres einen Socket anbietet. Migrationen laufen beim Start.
+- **Datenbank:** gemeinsames PostgreSQL (Rolle `wiki` ohne Superuser; Erweiterungen `unaccent`, `pg_trgm` legt havora-postgres an, `uuid-ossp` als „trusted“ die Migration selbst) über 169.254.1.3, bis havora-postgres einen Socket anbietet. Migrationen laufen beim Start.
 - **Anhänge** im Dataset `wiki/data` (recordsize 1M, `FILE_STORAGE=local`, kein S3).
 - **Erreichbarkeit:** nur intern (exposure `wiki.web`, Klasse `internal`): Büro bzw. WireGuard.
 

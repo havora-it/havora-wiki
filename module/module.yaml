@@ -66,10 +66,13 @@ oidc_clients:
     token_endpoint_auth_method: client_secret_post
     # Admins dürfen sich auch ohne Mitgliedschaft in user_groups anmelden
     allowed_groups: "config.wiki.access.user_groups + config.wiki.access.admin_groups"
-# Erweiterungen legen die Migrationen von Outline an (nicht Superuser)
+# Erweiterungen der Migrationen von Outline: unaccent und pg_trgm legt
+# havora-postgres an; uuid-ossp (Name mit Bindestrich, im Modulvertrag
+# nicht zulässig) ist seit PostgreSQL 13 „trusted“, die Migration legt es
+# als Eigentümer der Datenbank selbst an (im E2E geprüft)
 databases:
   - name: wiki
-    extensions: [uuid-ossp, unaccent, pg_trgm]
+    extensions: [unaccent, pg_trgm]
 secrets:
   # Grundlage von SECRET_KEY (64 Hex-Zeichen, lib/start leitet sie per
   # SHA-256 ab): verschlüsselt Daten in der Datenbank, Sitzungen hängen daran

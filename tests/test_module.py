@@ -128,7 +128,7 @@ def test_module_contract():
     assert META["name"] == "wiki" and META["package"] == "havora-wiki"
     assert META["tier"] == "optional" and META["user"] == "hv-wiki"
     assert {"db", "identity", "proxy", "host"} <= set(META["requires"])
-    assert META["databases"] == [{"name": "wiki", "extensions": ["uuid-ossp", "unaccent", "pg_trgm"]}]
+    assert META["databases"] == [{"name": "wiki", "extensions": ["unaccent", "pg_trgm"]}]
     assert "valkey" not in META      # eigenes Valkey im Pod
     assert [d["name"] for d in META["datasets"]] == ["wiki", "wiki/data"]
     assert META["datasets"][1]["properties"] == {"recordsize": "1M"}
