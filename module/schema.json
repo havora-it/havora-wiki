@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "wiki_ad_group": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[^\"\\[\\]:;|=+*?<>/\\\\,#\\t\\n\\r]+$",
+      "description": "Name einer AD-Gruppe (sAMAccountName)"
+    }
+  },
+  "properties": {
+    "wiki": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["license_accepted"],
+      "description": "Wiki havora-wiki auf Basis von Outline unter wiki.<domain.primary> (übersteuerbar mit domain.hostnames.wiki), nur intern. TESTMODUL, nur havora-testing. Outline steht unter der Business Source License 1.1: nur für die eigene Organisation, nicht als Dienst für Dritte (README von havora-wiki).",
+      "properties": {
+        "license_accepted": {
+          "const": true,
+          "x-havora-setup": "ask",
+          "description": "true: Ich betreibe Outline (BSL 1.1) nur für die eigene Organisation, nicht als Dienst für Dritte, und bin für die Einhaltung der Lizenz selbst verantwortlich."
+        },
+        "access": {
+          "description": "Zugang zum Wiki über AD-Gruppen (Anmeldung nur per SSO)",
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "user_groups": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/wiki_ad_group"},
+              "default": ["havora-wiki-users"],
+              "description": "Mitglieder (auch verschachtelt) dürfen sich am Wiki anmelden (Rolle aus wiki.default_role). havora-identity legt fehlende Gruppen leer an (OU=Groups,OU=Havora) und nimmt die Admins der Antwortdatei einmalig in die erste auf. Wer in keiner Gruppe mehr ist, wird in Outline gesperrt; seine Inhalte bleiben"
+            },
+            "admin_groups": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/wiki_ad_group"},
+              "default": ["havora-wiki-admins"],
+              "description": "Mitglieder werden Admins in Outline (abgeglichen alle 15 min); Admins, die nicht mehr in der Gruppe sind, werden wieder Mitglied mit Rolle aus wiki.default_role. Fehlende legt havora-identity leer an"
+            }
+          }
+        },
+        "default_role": {
+          "enum": ["member", "viewer"],
+          "default": "member",
+          "description": "Rolle neuer Konten bei der ersten Anmeldung: member (lesen und schreiben) oder viewer (nur lesen). Gilt auch für Admins, die aus der Admin-Gruppe entfernt werden"
+        },
+        "language": {
+          "enum": ["de_DE", "en_US", "en_GB", "fr_FR", "it_IT", "es_ES", "nl_NL", "pl_PL", "cs_CZ", "da_DK", "sv_SE", "nb_NO"],
+          "default": "de_DE",
+          "description": "Sprache der Oberfläche für neue Konten (jedes Konto kann sie in Outline selbst ändern)"
+        },
+        "upload_max_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2048,
+          "default": 100,
+          "description": "Größte Datei, die sich hochladen lässt (MB); Anhänge liegen im Dataset wiki/data"
+        }
+      }
+    }
+  }
+}

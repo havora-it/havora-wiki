@@ -1,0 +1,13 @@
+# Von havora verwaltet (Modul wiki) – nicht von Hand ändern.
+# Eigenes Valkey des Wikis (Outline nutzt Schlüssel und Kanäle ohne
+# gemeinsames Präfix, deshalb nicht das gemeinsame havora-valkey). Nur
+# Unix-Socket im Laufzeitverzeichnis von hv-wiki, kein Port; nur flüchtige
+# Daten (Warteschlangen, Websockets, Sperren), keine Persistenz.
+port 0
+unixsocket /run/havora-wiki/valkey.sock
+unixsocketperm 700
+requirepass {{ secret('wiki_valkey') | tojson }}
+save ""
+appendonly no
+maxmemory 64mb
+maxmemory-policy noeviction

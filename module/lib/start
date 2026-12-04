@@ -1,0 +1,17 @@
+#!/bin/sh
+# Start von Outline im Container havora-wiki-outline (Exec des Quadlets).
+# - SECRET_KEY: Outline verlangt genau 64 Hex-Zeichen, havora-core erzeugt
+#   ein Token (wiki_secret); daraus per SHA-256 abgeleitet, also stabil.
+# - Nur Unix-Socket für Caddy (ADR 0037): --port=<pfad> geht an
+#   server.listen(); sockperm.js setzt den Socket auf 0666, den Zugriff
+#   regelt das Verzeichnis (0750 hv-wiki:hv-proxy).
+set -eu
+: "${HAVORA_WIKI_SECRET:?HAVORA_WIKI_SECRET fehlt (outline.env)}"
+SECRET_KEY=$(printf '%s' "$HAVORA_WIKI_SECRET" | sha256sum | cut -c1-64)
+export SECRET_KEY
+unset HAVORA_WIKI_SECRET
+NODE_OPTIONS="--require /havora/sockperm.js${NODE_OPTIONS:+ $NODE_OPTIONS}"
+export NODE_OPTIONS
+rm -f /run/havora-wiki-web/outline.sock
+cd /opt/outline
+exec node build/server/index.js --port=/run/havora-wiki-web/outline.sock

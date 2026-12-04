@@ -1,0 +1,17 @@
+havora-wiki (0.1.0) unstable; urgency=medium
+
+  * Neues optionales Modul wiki (Testmodul, nur havora-testing): Outline
+    1.9 (offizielles Image, gespiegelt als havora-wiki/outline) im Pod
+    havora-wiki des Dienstnutzers hv-wiki mit eigenem Valkey (nur
+    Unix-Sockets), gemeinsamem PostgreSQL und Anhängen im Dataset
+    wiki/data (1M). Nur intern (exposure wiki.web, Klasse internal).
+  * Anmeldung nur per SSO (Authelia, vertraulicher OIDC-Client, PKCE);
+    Mail-Link und Passkeys schaltet die Einrichtung im Team ab. Zugang
+    und Admins aus AD-Gruppen (wiki.access); wer keine Gruppe mehr hat,
+    wird gesperrt, Inhalte bleiben.
+  * Keine Abrufe nach außen (TELEMETRY=false, keine Integrationen).
+  * Lizenz: Outline steht unter der Business Source License 1.1. Das
+    Modul richtet sich erst mit wiki.license_accepted: true ein
+    (Pflichtfeld), Hinweis in README, notices und Handbuch.
+
+ -- Thorsten Spille <thorsten.spille@gmail.com>  Fri, 04 Dec 2026 23:18:58 +0100

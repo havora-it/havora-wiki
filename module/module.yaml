@@ -1,0 +1,164 @@
+# Wiki (Paket havora-wiki) auf Basis von Outline (github.com/outline/outline,
+# Business Source License 1.1, KEINE Open-Source-Lizenz; ab dem Change Date
+# 2030-10-23 Apache-2.0). Gemeinsame Dokumente, Sammlungen, Suche,
+# gleichzeitiges Bearbeiten. Rootless im Pod havora-wiki des Dienstnutzers
+# hv-wiki: Outline (Web, Worker, Collaboration in einem Prozess) und ein
+# eigenes Valkey.
+#
+# LIZENZ (Antwort von Outline vom 2026-12-04, architektur/lizenzen.md):
+# erlaubt ist der Betrieb für die eigene Organisation (Mitarbeiter,
+# Auftragnehmer), auch von einem Dienstleister eingerichtet und betreut.
+# NICHT erlaubt ist Outline als gehosteter Dienst für Dritte („Document
+# Service“). Name und Branding von Outline bleiben sichtbar. Wer das Modul
+# einschaltet, bestätigt das mit wiki.license_accepted: true (Pflichtfeld,
+# schema.json); ohne richtet apply das Modul nicht ein. Details: README.
+#
+# NUR HAVORA-TESTING (Thorsten, 2026-12-04: optionales Modul, vorerst
+# Testmodul): Paketfeld Havora-Channel: testing (debian/control),
+# freehold-ci publish verweigert damit jedes andere Repository. Kein
+# Eintrag in havora-standard bzw. einem anderen Metapaket.
+#
+# Image unverändert (offizielles outlinewiki/outline), gespiegelt und
+# signiert über freehold-images (BSL erlaubt die Weitergabe).
+#
+# Kein Abruf nach außen: Update-Prüfung mit Statistik
+# (updates.getoutline.com) aus (TELEMETRY=false), keine Integrationen
+# (Slack, Google, Iframely … bleiben ohne Zugangsdaten aus); der Name
+# updates.getoutline.com zeigt im Pod zusätzlich auf 127.0.0.1.
+name: wiki
+package: havora-wiki
+# Zusatzmodul: havora module enable wiki --set wiki.license_accepted=true
+tier: optional
+user: hv-wiki
+datasets:
+  # Home: Umgebung, Podman-Speicher (Image ~1,1 GB), Zustand
+  - name: wiki
+  # Anhänge und Bilder (FILE_STORAGE=local, kein S3): ganze Dateien
+  - name: wiki/data
+    properties: {recordsize: 1M}
+# identity: Authelia (SSO), AD-Gruppen; proxy: wiki.<domain>; db:
+# PostgreSQL (havora-postgres)
+requires: [host, identity, proxy, db]
+# AD-Gruppen (ADR 0052): havora-identity legt fehlende leer an
+# (OU=Groups,OU=Havora, Kennzeichen havora:wiki) und nimmt die Admins der
+# Antwortdatei einmalig in die jeweils erste auf. bin/setup liest die
+# Mitglieder (Rolle Admin in Outline, Sperre für Konten ohne Gruppe)
+directory:
+  groups:
+    - name: {config: wiki.access.user_groups}
+      kind: access
+      description: "Havora: Zugang zum Wiki (havora-wiki)"
+      initial_members: admins
+    - name: {config: wiki.access.admin_groups}
+      kind: access
+      description: "Havora: Admins des Wikis (havora-wiki)"
+      initial_members: admins
+  # Nach havora-identity directory migrate neu abgleichen (ADR 0052)
+  refresh:
+    - unit: havora-wiki-setup.service
+oidc_clients:
+  # Vertraulicher Client (Secret oidc_wiki). Outline schickt Client-ID und
+  # Secret im Body (passport-oauth2) und nutzt PKCE S256 aus der Discovery
+  - id: wiki
+    name: Wiki
+    redirect_uris: ["https://{{ hostname('wiki') }}/auth/oidc.callback"]
+    scopes: [openid, profile, email]
+    token_endpoint_auth_method: client_secret_post
+    # Admins dürfen sich auch ohne Mitgliedschaft in user_groups anmelden
+    allowed_groups: "config.wiki.access.user_groups + config.wiki.access.admin_groups"
+# Erweiterungen legen die Migrationen von Outline an (nicht Superuser)
+databases:
+  - name: wiki
+    extensions: [uuid-ossp, unaccent, pg_trgm]
+secrets:
+  # Grundlage von SECRET_KEY (64 Hex-Zeichen, lib/start leitet sie per
+  # SHA-256 ab): verschlüsselt Daten in der Datenbank, Sitzungen hängen daran
+  - name: wiki_secret
+    type: token
+    rotate: never
+    rotate_note: verschlüsselt Daten in der Datenbank von Outline; ohne den alten Wert sind sie verloren
+  # UTILS_SECRET (interne Wartungsaufrufe von Outline)
+  - {name: wiki_utils, type: token, rotate: restart}
+  # Passwort des eigenen Valkey (requirepass); Rotation startet den Pod neu
+  - {name: wiki_valkey, type: password, rotate: restart}
+healthchecks: [havora-wiki-valkey, havora-wiki-outline]
+status_checks:
+  - run: bin/status
+# Benachrichtigungen (Erwähnungen, Kommentare, Änderungen): mit havora-mail
+# über Stalwart (Konto havora-smtp-wiki), sonst über den Abschnitt smtp.
+# Ohne Relay verschickt Outline keine Mail
+smtp:
+  name: Wiki
+# Erreichbarkeit (ADR 0042): nur intern (Büro bzw. WireGuard), keine
+# öffentliche Klasse (Vorgabe Koordinator 2026-12-04)
+exposure:
+  - id: web
+    class: internal
+    hostnames: [wiki]
+    needs: [identity.sso]
+    label: {de: Wiki, en: Wiki}
+    reason:
+      de: Internes Wiki der eigenen Organisation; nur im Büro bzw. über VPN
+      en: Internal wiki of the own organisation; only in the office or via VPN
+notices:
+  - when: "true"
+    level: info
+    path: wiki
+    message: >-
+      Wiki (Outline) ist ein Testmodul (nur havora-testing), etwa 600 MB
+      RAM. LIZENZ: Outline steht unter der Business Source License 1.1,
+      nicht unter einer Open-Source-Lizenz. Erlaubt ist der Betrieb nur für
+      die eigene Organisation (Mitarbeiter, Auftragnehmer); Outline als
+      gehosteten Dienst für Dritte anzubieten ist nicht erlaubt. Für die
+      Einhaltung ist verantwortlich, wer das Modul einschaltet und
+      betreibt; Havora und Spille IT Solutions haften nicht für eine nicht
+      lizenzkonforme Nutzung. Keine Rechtsberatung, Details im README von
+      havora-wiki und unter https://github.com/outline/outline/blob/main/LICENSE
+  - when: "smtp() is none"
+    path: smtp
+    message: >-
+      kein SMTP-Relay angegeben: das Wiki verschickt keine
+      Benachrichtigungen. Relay im Abschnitt smtp eintragen (oder
+      havora-mail aktivieren)
+portal:
+  - id: wiki
+    title: {de: Wiki, en: Wiki}
+    description:
+      de: Gemeinsames Wissen und Dokumentation (Outline, Testmodul)
+      en: Shared knowledge and documentation (Outline, test module)
+    host: wiki
+    icon: link
+    order: 57
+files:
+  # Einstellungen und Secrets (Datenbank, Valkey, SSO, SMTP, Telemetrie aus)
+  # als Umgebung; Podman liest sie nur beim Start
+  - template: outline.env.j2
+    dest: "{{ home }}/outline.env"
+    mode: "0600"
+    owner: hv-wiki
+    reload: [havora-wiki-outline.service]
+    restart: true
+  - template: valkey.conf.j2
+    dest: "{{ home }}/valkey.conf"
+    mode: "0600"
+    owner: hv-wiki
+    reload: [havora-wiki-valkey.service]
+    restart: true
+  - template: proxy.caddy.j2
+    dest: /etc/havora/proxy.d/wiki.caddy
+    check: [/usr/sbin/havora-proxy, check]
+    reload: [havora-proxy-reload.service]
+  # Einrichtung (bin/setup, root): Team-Einstellungen, Rollen und Sperren
+  # aus dem AD. Ohne Secrets; Neustart des Timers stößt sie nach 1 min an
+  - template: setup.json.j2
+    dest: /etc/havora/wiki-setup.json
+    reload: [havora-wiki-setup.timer]
+    restart: true
+quadlets:
+  - file: havora-wiki.pod
+  - file: havora-wiki-valkey.container
+  - file: havora-wiki-outline.container
+enable:
+  # Verzeichnis des Sockets für Caddy (/run/havora-proxy/wiki)
+  - havora-wiki-rundir.service
+  - havora-wiki-setup.timer

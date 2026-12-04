@@ -1,0 +1,2 @@
+module/* usr/share/havora/modules/wiki
+share/tmpfiles/havora-wiki.conf usr/lib/tmpfiles.d

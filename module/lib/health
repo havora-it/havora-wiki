@@ -1,0 +1,10 @@
+#!/bin/sh
+# Healthcheck von havora-wiki-outline: GET /_health über den Unix-Socket
+# (Outline prüft Datenbank und Valkey). Das Image hat weder curl noch wget.
+exec node -e '
+const http = require("http");
+const req = http.get({socketPath: "/run/havora-wiki-web/outline.sock", path: "/_health", timeout: 20000,
+  headers: {Host: "localhost"}}, (res) => { res.resume(); process.exit(res.statusCode === 200 ? 0 : 1); });
+req.on("timeout", () => { req.destroy(); process.exit(1); });
+req.on("error", () => process.exit(1));
+'

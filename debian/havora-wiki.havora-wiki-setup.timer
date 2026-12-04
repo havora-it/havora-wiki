@@ -1,0 +1,13 @@
+[Unit]
+Description=Havora Workspace: Wiki regelmäßig abgleichen
+
+[Timer]
+OnActiveSec=1min
+OnBootSec=5min
+# Rollen und Sperren aus dem AD; kurz, damit nach der ersten Anmeldung
+# (Team entsteht) Mail-Link und Passkeys bald aus sind
+OnUnitActiveSec=5min
+Unit=havora-wiki-setup.service
+
+[Install]
+WantedBy=timers.target

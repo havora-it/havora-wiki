@@ -1,0 +1,61 @@
+# Wiki (Outline, offizielles Image unverändert, gespiegelt und signiert
+# über freehold-images). Ein Prozess mit Web, Worker, Collaboration und
+# Websockets. Beim Start wendet Outline die Migrationen auf die Datenbank
+# wiki im gemeinsamen PostgreSQL an (havora-postgres, über 169.254.1.3) und
+# lauscht dann nur auf dem Unix-Socket /run/havora-proxy/wiki/outline.sock
+# für havora-proxy (ADR 0037), kein Port (lib/start: --port=<pfad>).
+[Unit]
+Description=Havora: Wiki (Outline, Testmodul)
+Requires=havora-wiki-valkey.service
+After=havora-wiki-valkey.service network-online.target
+ConditionPathIsMountPoint=%h/data
+
+[Container]
+Image=registry.havora-it.de/havora-wiki/outline:1.9
+ContainerName=havora-wiki-outline
+Pod=havora-wiki.pod
+# Root des Containers = hv-wiki (rootless): Anhänge gehören hv-wiki
+User=0:0
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+Tmpfs=/tmp:rw,size=256m,mode=1777
+Environment=HOME=/tmp
+EnvironmentFile=%h/outline.env
+# Anhänge und Bilder (FILE_STORAGE=local)
+Volume=%h/data:/var/lib/outline/data
+# Socket des eigenen Valkey
+Volume=%t/havora-wiki:/run/havora-wiki
+# Zertifikate des Hosts für Authelia und Stalwart (NODE_EXTRA_CA_CERTS)
+Volume=/etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+# Start, Socket-Rechte und Einrichtung (bin/setup per podman exec)
+Volume=/usr/share/havora/modules/wiki/lib:/havora:ro
+# Verzeichnis des Sockets (0750 hv-wiki:hv-proxy, systemd-tmpfiles,
+# havora-wiki-rundir.service); fehlt es, scheitert der Start sichtbar
+Volume=/run/havora-proxy/wiki:/run/havora-wiki-web
+LogDriver=journald
+LogOpt=tag=wiki-outline
+Exec=/havora/start
+# Kein curl/wget im Image: /_health (Datenbank und Valkey) über den Socket
+HealthCmd=/havora/health
+HealthInterval=60s
+HealthTimeout=30s
+# Erster Start: Image und alle Migrationen
+HealthStartPeriod=300s
+HealthRetries=3
+Notify=healthy
+HealthOnFailure=kill
+StopTimeout=30
+AutoUpdate=registry
+
+[Service]
+ExecStartPre=rm -f /run/havora-proxy/wiki/outline.sock
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=900
+# Richtwert Herstellerdoku/Spike; im E2E gemessen (MemoryPeak)
+MemoryHigh=768M
+MemoryMax=1G
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,127 @@
+#!/usr/bin/python3 -I
+"""Dienst „Wiki“ für havora status (module.yaml: status_checks).
+
+Eine Zeile im Format des Checkmk-Local-Checks ohne Präfix:
+<zustand> "<name>" <metriken> <text>. Nur lesend.
+
+Geprüft:
+- Outline und Valkey aktiv (systemd des Dienstnutzers hv-wiki);
+- /_health über den Unix-Socket (Outline prüft Datenbank und Valkey);
+- Stand der Einrichtung (/var/lib/havora-wiki/state.json): Fehler, AD
+  nicht lesbar, fehlende Gruppen, letzter Lauf älter als 2 h.
+Hinweis „Testmodul“ immer im Text.
+
+Umgebung für Tests: HAVORA_WIKI_SOCKET, HAVORA_WIKI_STATE,
+HAVORA_WIKI_UNIT_STATE (ersetzt systemd), HAVORA_WIKI_NOW (ISO-Zeit).
+"""
+import datetime
+import http.client
+import json
+import os
+import socket
+import subprocess
+from pathlib import Path
+
+OK, WARN, CRIT = 0, 1, 2
+SOCKET = os.environ.get("HAVORA_WIKI_SOCKET") or "/run/havora-proxy/wiki/outline.sock"
+STATE = Path(os.environ.get("HAVORA_WIKI_STATE") or "/var/lib/havora-wiki") / "state.json"
+UNITS = ("havora-wiki-valkey.service", "havora-wiki-outline.service")
+USER = "hv-wiki"
+NAME = "Wiki"
+MAX_AGE = datetime.timedelta(hours=2)
+
+
+def line(state, text):
+    # Zeilenumbrüche würden weitere Dienste vortäuschen
+    print(f'{state} "{NAME}" - {" ".join(str(text).split())}')
+
+
+def unit_state(unit):
+    forced = os.environ.get("HAVORA_WIKI_UNIT_STATE")
+    if forced:
+        return forced
+    try:
+        done = subprocess.run(["systemctl", "--user", "-M", f"{USER}@", "show", "-P", "ActiveState", unit],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"unbekannt ({e})"
+    return done.stdout.strip() or f"unbekannt ({' '.join(done.stderr.split())[:80]})"
+
+
+class UnixConnection(http.client.HTTPConnection):
+    """HTTP über den Unix-Socket von Outline."""
+
+    def __init__(self, path, timeout):
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def health():
+    conn = UnixConnection(SOCKET, timeout=20)
+    try:
+        conn.request("GET", "/_health", headers={"Host": "localhost"})
+        response = conn.getresponse()
+        response.read(1000)
+        if response.status != 200:
+            raise ValueError(f"HTTP {response.status}")
+    finally:
+        conn.close()
+
+
+def now():
+    forced = os.environ.get("HAVORA_WIKI_NOW")
+    return datetime.datetime.fromisoformat(forced) if forced else datetime.datetime.now(datetime.timezone.utc)
+
+
+def main():
+    for unit in UNITS:
+        state = unit_state(unit)
+        if state != "active":
+            line(CRIT, f"{unit} nicht aktiv ({state}); Testmodul")
+            return
+    try:
+        health()
+    except (OSError, ValueError) as e:
+        line(CRIT, f"Outline antwortet nicht über {SOCKET} ({e}); Testmodul")
+        return
+    try:
+        setup = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        setup = None
+    problems, state = [], OK
+    if setup is None:
+        state = WARN
+        problems.append("Einrichtung noch nicht gelaufen")
+    else:
+        if setup.get("error"):
+            state = WARN
+            problems.append(f"Einrichtung: {setup['error']}"[:300])
+        directory = setup.get("directory") or {}
+        if directory.get("warning"):
+            state = WARN
+            problems.append(f"AD: {directory['warning']} (niemand wird gesperrt)"[:300])
+        try:
+            age = now() - datetime.datetime.fromisoformat(setup["time"])
+        except (KeyError, TypeError, ValueError):
+            age = None
+        if age is None or age > MAX_AGE:
+            state = WARN
+            problems.append("Einrichtung seit über 2 h nicht gelaufen")
+    if problems:
+        line(state, "; ".join(problems) + "; Testmodul")
+        return
+    info = (setup.get("outline") or {})
+    if not info.get("team"):
+        line(OK, "Outline läuft, noch keine Anmeldung (Team entsteht bei der ersten); Testmodul (nur havora-testing)")
+        return
+    line(OK, f"Outline läuft, {info.get('users', 0)} Konten, {info.get('admins', 0)} Admins aus dem AD, "
+             f"{len(setup.get('suspended') or [])} gesperrt; Testmodul (nur havora-testing)")
+
+
+if __name__ == "__main__":
+    main()

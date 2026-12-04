@@ -1,0 +1,36 @@
+{%- set groups = config.wiki.access.user_groups + config.wiki.access.admin_groups -%}
+# Von havora verwaltet (Modul wiki) – nicht von Hand ändern.
+# Wiki (Outline), exposure wiki.web: nur intern (ADR 0042). Outline lauscht
+# nur auf dem Unix-Socket (ADR 0037); X-Forwarded-For setzt Caddy,
+# Websockets (Collaboration) gehen durch reverse_proxy.
+{{ hostname('wiki') }} {
+	import havora-{{ visibility('wiki') }}
+	# Authelia weist Konten außerhalb der Gruppen mit access_denied ab
+	@wiki_denied {
+		path /auth/oidc.callback
+		query error=access_denied
+	}
+	handle @wiki_denied {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		respond 403 {
+			body `<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kein Zugang zum Wiki</title></head>
+<body style="font-family: sans-serif; max-width: 36em; margin: 3em auto; padding: 0 1em; line-height: 1.5">
+<h1>Kein Zugang zum Wiki</h1>
+<p>Die Anmeldung wurde abgelehnt oder abgebrochen. Zugang haben nur Mitglieder der Gruppen
+{{ groups | join(", ") }}. Ihr Konto gehört zu keiner davon.</p>
+<p><a href="https://{{ hostname('sso') }}/logout?rd=https://{{ hostname('wiki') }}/">Abmelden und mit einem anderen Konto anmelden</a></p>
+</body></html>`
+		}
+	}
+	# Wartungsaufrufe von Outline nur intern im Container, nie über Caddy
+	@wiki_off path /api/cron.* /api/cron/*
+	handle @wiki_off {
+		respond 404
+	}
+	handle {
+		reverse_proxy unix//run/havora-proxy/wiki/outline.sock
+	}
+}

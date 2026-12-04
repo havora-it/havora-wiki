@@ -1,0 +1,239 @@
+#!/usr/bin/python3 -I
+"""Einrichtung von havora-wiki (havora-wiki-setup.service, root, idempotent).
+
+1. AD: aktive Mitglieder (auch verschachtelt) der Gruppen aus
+   wiki.access.user_groups und admin_groups mit Mailadresse, gelesen per
+   ldbsearch über havora-samba-exec (havora-identity), wie havora-sign.
+2. Outline (Container läuft): lib/outline_setup.js per podman exec -i im
+   Container havora-wiki-outline:
+   - Team: Name, Standardrolle, keine Anmeldung per Mail-Link, keine
+     Passkeys (nur SSO);
+   - Rolle Admin genau für die Admin-Gruppen (Verwaltung über das AD, nicht
+     in Outline);
+   - Offboarding: Konten ohne Gruppe werden gesperrt, Inhalte bleiben;
+     kehrt das Konto in eine Gruppe zurück, gibt der Abgleich die von ihm
+     gesetzte Sperre wieder frei.
+   Ist das AD nicht lesbar oder fehlt eine Gruppe, bleiben Rollen bzw.
+   Sperren unverändert (Fehler bzw. Warnung im Zustand): Ein Lesefehler
+   sperrt nie alle aus.
+
+Zustand für havora status in /var/lib/havora-wiki/state.json (auch die
+IDs der von havora gesperrten Konten). Exit 75, wenn Outline noch nicht
+läuft (systemd wiederholt), 1 bei Fehlern.
+
+Umgebung für Tests: HAVORA_WIKI_SETUP (Pfad der Einstellungen),
+HAVORA_WIKI_STATE (Zustandsverzeichnis), HAVORA_WIKI_EXEC (Programm statt
+podman exec: <prog> <container> <befehl…>), HAVORA_WIKI_UNIT_STATE
+(Zustand statt systemctl), HAVORA_SAMBA_EXEC (statt
+/usr/sbin/havora-samba-exec).
+"""
+import base64
+import datetime
+import json
+import os
+import pwd
+import subprocess
+import sys
+import tempfile
+
+SETUP = os.environ.get("HAVORA_WIKI_SETUP") or "/etc/havora/wiki-setup.json"
+STATE = os.environ.get("HAVORA_WIKI_STATE") or "/var/lib/havora-wiki"
+USER = "hv-wiki"
+CONTAINER = "havora-wiki-outline"
+UNIT = f"{CONTAINER}.service"
+NOT_READY = 75
+SAMBA_EXEC = os.environ.get("HAVORA_SAMBA_EXEC") or "/usr/sbin/havora-samba-exec"
+SAM = "/var/lib/samba/private/sam.ldb"
+IN_CHAIN = "1.2.840.113556.1.4.1941"      # LDAP_MATCHING_RULE_IN_CHAIN: verschachtelt wie Authelia
+NORMAL_ACCOUNT = "805306368"
+ACCOUNT_DISABLED = 0x2
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_state(state):
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=STATE, prefix=".state-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, os.path.join(STATE, "state.json"))
+
+
+def escape_filter(value):
+    """Wert für einen LDAP-Filter (RFC 4515)."""
+    return "".join(f"\\{ord(c):02x}" if c in "\\*()\0" else c for c in value)
+
+
+def parse_ldif(text):
+    """LDIF von ldbsearch → [{attribut klein: [werte]}] (Base64 dekodiert, Folgezeilen zusammengefügt)."""
+    lines = []
+    for line in text.splitlines():
+        if line.startswith(" ") and lines:
+            lines[-1] += line[1:]
+        else:
+            lines.append(line)
+    entries, entry = [], None
+    for line in lines:
+        if line.startswith("#") or ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        if value.startswith(":"):
+            value = base64.b64decode(value[1:].strip()).decode(errors="replace")
+        else:
+            value = value.strip()
+        key = key.lower()
+        if key == "dn":
+            entry = {"dn": [value]}
+            entries.append(entry)
+        elif entry is not None:
+            entry.setdefault(key, []).append(value)
+    return entries
+
+
+def ldbsearch(expression, *attrs):
+    if not os.path.exists(SAMBA_EXEC):
+        raise RuntimeError(f"{SAMBA_EXEC} fehlt (havora-identity nicht installiert)")
+    try:
+        done = subprocess.run([SAMBA_EXEC, "ldbsearch", "-H", SAM, expression, *attrs], capture_output=True,
+                              text=True, timeout=120, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError(f"ldbsearch: {e}") from e
+    if done.returncode != 0:
+        raise RuntimeError(f"ldbsearch: {' '.join((done.stderr or '').split())[:200]}")
+    return parse_ldif(done.stdout)
+
+
+def group_members(groups):
+    """(Mailadressen der aktiven Mitglieder, fehlende Gruppen); RuntimeError, wenn das AD nicht lesbar ist."""
+    if not groups:
+        return [], []
+    names = "".join(f"(sAMAccountName={escape_filter(g)})" for g in groups)
+    wanted = {g.lower() for g in groups}
+    found = {name: e["dn"][0] for e in ldbsearch(f"(&(objectClass=group)(|{names}))", "sAMAccountName")
+             if (name := (e.get("samaccountname") or [""])[0].lower()) in wanted}
+    missing = [g for g in groups if g.lower() not in found]
+    if not found:
+        return [], missing
+    members = "".join(f"(memberOf:{IN_CHAIN}:={escape_filter(dn)})" for dn in found.values())
+    mails = set()
+    for e in ldbsearch(f"(&(objectClass=user)(sAMAccountType={NORMAL_ACCOUNT})(|{members}))",
+                       "mail", "userAccountControl"):
+        try:
+            flags = int((e.get("useraccountcontrol") or ["0"])[0])
+        except ValueError:
+            flags = 0
+        mail = (e.get("mail") or [""])[0].strip().lower()
+        if mail and not flags & ACCOUNT_DISABLED:
+            mails.add(mail)
+    return sorted(mails), missing
+
+
+def directory(conf, state):
+    """(admins, allowed) aus dem AD; None statt Liste, wenn nicht sicher lesbar (nichts ändern)."""
+    info = {"user_groups": conf["user_groups"], "admin_groups": conf["admin_groups"]}
+    state["directory"] = info
+    try:
+        admins, missing_admin = group_members(conf["admin_groups"])
+        users, missing_user = group_members(conf["user_groups"])
+    except RuntimeError as e:
+        info["error"] = str(e)[:300]
+        return None, None
+    missing = missing_admin + missing_user
+    info.update(admins=len(admins), users=len(users), missing_groups=missing)
+    allowed = sorted(set(admins) | set(users))
+    # Fehlt eine Gruppe (z. B. vor directory migrate) oder ist niemand
+    # Mitglied, sperrt der Abgleich niemanden: lieber offen als alle aus
+    if missing or not allowed:
+        info["warning"] = ("Gruppen fehlen im AD: " + ", ".join(missing)) if missing else \
+            "keine Mitglieder mit Mailadresse in den Gruppen"
+        allowed = None
+    return admins, allowed
+
+
+def user_cmd(args):
+    if os.environ.get("HAVORA_WIKI_EXEC"):
+        return [os.environ["HAVORA_WIKI_EXEC"], *args]
+    uid = pwd.getpwnam(USER).pw_uid
+    return ["runuser", "-u", USER, "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}",
+            f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus", *args]
+
+
+def unit_state():
+    forced = os.environ.get("HAVORA_WIKI_UNIT_STATE")
+    if forced:
+        return forced
+    try:
+        pwd.getpwnam(USER)
+    except KeyError:
+        return f"Nutzer {USER} fehlt"
+    done = subprocess.run(["systemctl", "--user", "-M", f"{USER}@", "is-active", UNIT],
+                          capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    return done.stdout.strip() or done.stderr.strip()[:200] or f"Exit {done.returncode}"
+
+
+def outline(data):
+    cmd = ["podman", "exec", "-i", CONTAINER, "node", "/havora/outline_setup.js"]
+    if os.environ.get("HAVORA_WIKI_EXEC"):
+        cmd = [CONTAINER, "node", "/havora/outline_setup.js"]
+    done = subprocess.run(user_cmd(cmd), input=json.dumps(data), capture_output=True, text=True,
+                          timeout=600, cwd="/")
+    lines = [line for line in done.stdout.splitlines() if line.strip()]
+    if done.returncode != 0 or not lines:
+        raise RuntimeError(f"{CONTAINER}: {(done.stderr or done.stdout).strip()[-400:]}")
+    return json.loads(lines[-1])
+
+
+def main():
+    conf = read_json(SETUP)
+    if not conf:
+        log(f"{SETUP} fehlt oder ist leer (havora apply)")
+        return 1
+    previous = read_json(os.path.join(STATE, "state.json"), {}) or {}
+    state = {"time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+             "suspended": previous.get("suspended") or []}
+    active = unit_state()
+    if active != "active":
+        state["error"] = f"{UNIT} nicht aktiv ({active})"
+        state["outline"] = previous.get("outline")
+        write_state(state)
+        log(state["error"])
+        return NOT_READY
+    admins, allowed = directory(conf, state)
+    try:
+        result = outline({"team": {"name": conf["team_name"], "default_role": conf["default_role"]},
+                          "admins": admins, "allowed": allowed, "suspended": state["suspended"]})
+    except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as e:
+        state["error"] = f"Outline: {e}"[:400]
+        state["outline"] = previous.get("outline")
+        write_state(state)
+        log(state["error"])
+        return 1
+    state["suspended"] = result.get("suspended") or []
+    state["outline"] = {k: result.get(k) for k in ("team", "users", "admins")}
+    state["changed"] = result.get("changed") or []
+    if state["directory"].get("error"):
+        state["error"] = f"AD: {state['directory']['error']}"
+    write_state(state)
+    if result.get("team") is None:
+        log("Outline: noch kein Team (erste Anmeldung steht aus)")
+    for change in state["changed"]:
+        log(f"geändert: {change}")
+    if state.get("error"):
+        log(state["error"])
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

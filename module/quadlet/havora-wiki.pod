@@ -1,0 +1,22 @@
+# Gemeinsames Netz des Wikis: Outline und das eigene Valkey teilen einen
+# Netz-Namespace. Valkey lauscht nur auf einem Unix-Socket im
+# Laufzeitverzeichnis von hv-wiki, Outline nur auf dem Socket für Caddy.
+[Unit]
+Description=Havora: Netz des Wikis (Outline)
+
+[Pod]
+PodName=havora-wiki
+# PostgreSQL, Authelia (OIDC-Discovery und Token) und Stalwart (Submission)
+# über 127.0.0.1 des Hosts: 169.254.1.3 (pasta); dort leitet nftables 443
+# auf Caddy um
+Network=pasta:--map-host-loopback,169.254.1.3
+AddHost={{ hostname('sso') }}:169.254.1.3
+{% if config.mail is defined %}
+AddHost={{ hostname('mail') }}:169.254.1.3
+{% endif %}
+# Update-Prüfung mit Statistik ist aus (TELEMETRY=false); der Name zeigt
+# zusätzlich ins Leere
+AddHost=updates.getoutline.com:127.0.0.1
+# Nur das Netz teilen; Pod läuft weiter, auch wenn kein Container mehr
+# läuft (wie havora-helpdesk, Podman 5.4 kennt ExitPolicy= noch nicht)
+PodmanArgs=--share=net --exit-policy=continue

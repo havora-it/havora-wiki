@@ -1,0 +1,35 @@
+Source: havora-wiki
+Section: admin
+Priority: optional
+Maintainer: Thorsten Spille <thorsten.spille@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://code.bashclub.org/freehold-office/havora-wiki
+Vcs-Git: https://code.bashclub.org/freehold-office/havora-wiki.git
+Vcs-Browser: https://code.bashclub.org/freehold-office/havora-wiki
+Rules-Requires-Root: no
+
+Package: havora-wiki
+Architecture: all
+# AD-Gruppen mit refresh (ADR 0052, havora-core >= 0.167.0, havora-identity
+# >= 0.55.0), havora-samba-exec für bin/setup; exposure class internal und
+# Erweiterungen der Datenbank (havora-core, havora-postgres)
+Depends: havora-core (>= 0.167.0), havora-identity (>= 0.55.0), havora-host (>= 0.5.0),
+ havora-postgres (>= 0.4.0), havora-proxy (>= 0.24.0), podman, python3, ${misc:Depends}
+# Nur havora-testing: freehold-ci publish (check.sh) veröffentlicht ein
+# Paket mit diesem Feld in kein anderes Repository; eine spätere Freigabe
+# nach stable muss es ebenso auslassen
+XB-Havora-Channel: testing
+Description: Havora Workspace – Wiki (Outline, Testmodul)
+ Internes Wiki auf Basis von Outline: Dokumente und Sammlungen,
+ Volltextsuche, gleichzeitiges Bearbeiten, Anhänge im eigenen Dataset.
+ Zugang und Admins aus AD-Gruppen, Anmeldung nur über Authelia. Rootless
+ im Pod des Dienstnutzers hv-wiki unter wiki.<domain>, nur intern, ohne
+ Abrufe nach außen.
+ .
+ Outline steht unter der Business Source License 1.1 (keine
+ Open-Source-Lizenz): Betrieb nur für die eigene Organisation, nicht als
+ gehosteter Dienst für Dritte. Das Modul richtet sich erst mit
+ wiki.license_accepted: true in der Antwortdatei ein.
+ .
+ Testmodul, nur in havora-testing.

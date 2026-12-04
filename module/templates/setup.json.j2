@@ -1,0 +1,6 @@
+{#- Einstellungen für bin/setup (root): ohne Secrets -#}
+{%- set wiki = config.wiki -%}
+{{ {"team_name": config.customer.name,
+    "default_role": wiki.default_role,
+    "user_groups": wiki.access.user_groups,
+    "admin_groups": wiki.access.admin_groups} | tojson }}
