@@ -124,7 +124,8 @@ check "enable ohne wiki.license_accepted abgewiesen (Pflichtfeld), Antwortdatei 
 t0=$(date +%s)
 check "havora module enable wiki --set wiki.license_accepted=true (ein Lauf mit apply)" sut_long "havora module enable wiki --no-input --set wiki.license_accepted=true >/root/enable.txt 2>&1; rc=\$?; grep -v '^  ' /root/enable.txt | tail -8; test \$rc = 0 && python3 -c 'import yaml; assert yaml.safe_load(open(\"/var/lib/havora/havora.yaml\"))[\"wiki\"][\"license_accepted\"] is True; print(\"OK wiki.license_accepted: true in der Antwortdatei\")'"
 echo "MESSUNG Dauer von module enable wiki (mit Image ~1,1 GB): $(($(date +%s) - t0)) s" >>"$out-messung.txt"
-check "Lizenzhinweis in havora check/status (notice wiki)" sut "havora check 2>&1 | grep -q 'Business Source License 1.1' && echo 'OK Hinweis erscheint'"
+# havora check gibt es nicht (nur validate, ohne Hinweise); havora status zeigt die notices der Module
+check "Lizenzhinweis in havora status (notice wiki)" sut "havora status >/root/status-hinweis.txt 2>&1; grep -q 'Business Source License 1.1' /root/status-hinweis.txt && echo 'OK Hinweis erscheint'"
 check "Alle Container healthy (≤ 15 min)" fc wait-healthy "$(now)" 900
 # Diagnose (kein Prüfschritt): Zustand und Journal der Wiki-Units
 sut "for u in pod valkey outline; do n=havora-wiki-\$u.service; printf '%s %s\\n' \$n \"\$(systemctl --user -M hv-wiki@ is-active \$n)\"; done; journalctl -q --no-pager -t wiki-outline -n 30 | cut -c1-220" 2>&1 | sed 's/^/       Diagnose: /'

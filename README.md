@@ -14,7 +14,7 @@
 - **Wer verantwortlich ist:** Bei einem Kunden, den Spille IT Solutions betreut, ist es der Kunde als Lizenznehmer. Setzen Dritte Havora selbst ein, sind es diese Dritten. Havora und Spille IT Solutions übernehmen keine Haftung für eine nicht lizenzkonforme Nutzung.
 - **Was Havora tut:** havora-wiki nutzt das **unveränderte offizielle Image** `outlinewiki/outline` (gespiegelt als `registry.havora-it.de/havora-wiki/outline` und signiert, die BSL erlaubt die Weitergabe). Havora lizenziert Outline weder noch unterlizenziert es; **Lizenzgeber ist allein Outline**.
 - **Havora-Code:** Der Code in diesem Repository steht unter der AGPL-3.0-or-later (`LICENSE`); es gelten deren Gewährleistungs- und Haftungsausschluss (§§ 15, 16 AGPL).
-- **Bestätigung:** `havora module enable wiki` fragt `wiki.license_accepted` ab (oder `--set wiki.license_accepted=true`). Ohne den Wert `true` weisen `havora check` und `havora apply` die Antwortdatei ab; der Schalter bleibt auch nach einer Freigabe über havora-testing hinaus Pflicht. So ist dokumentiert und nachweisbar, dass der Betreiber den Hinweis kennt.
+- **Bestätigung:** `havora module enable wiki` fragt `wiki.license_accepted` ab (oder `--set wiki.license_accepted=true`). Ohne den Wert `true` weisen `havora validate` und `havora apply` die Antwortdatei ab; der Schalter bleibt auch nach einer Freigabe über havora-testing hinaus Pflicht. So ist dokumentiert und nachweisbar, dass der Betreiber den Hinweis kennt.
 
 ## Überblick
 
